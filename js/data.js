@@ -5,7 +5,7 @@ const dew = (T, rh) => { const g = Math.log(rh / 100) + 17.67 * T / (243.5 + T);
 export async function loadAnalysis(status, { hours = 1, chunk = 25, delay = 0 } = {}) {
   const lat = [], lon = [], R = [], sleep = ms => new Promise(r => setTimeout(r, ms));
   for (let a = 0; a < NLAT; a++) for (let b = 0; b < NLON; b++) { lat.push(BOX.S + a * STEP); lon.push(BOX.W + b * STEP); }
-  const sfc = 'temperature_2m,dew_point_2m,surface_pressure,wind_speed_10m,wind_direction_10m',
+  const sfc = 'temperature_2m,dew_point_2m,surface_pressure,wind_speed_10m,wind_direction_10m,precipitation',
     pl = ['temperature', 'relative_humidity', 'wind_speed', 'wind_direction', 'geopotential_height'].flatMap(v => LV.map(l => `${v}_${l}hPa`)).join(',');
   for (let s = 0; s < lat.length; s += chunk) {
     status(`Downloading GFS columns ${s}/${lat.length}…`);
@@ -25,7 +25,7 @@ export async function loadAnalysis(status, { hours = 1, chunk = 25, delay = 0 } 
       f[k] = T; f[NL + k] = dew(T, Math.max(1, o[`relative_humidity_${l}hPa`][h])); f[2 * NL + k] = -sp * Math.sin(d); f[3 * NL + k] = -sp * Math.cos(d); f[4 * NL + k] = o[`geopotential_height_${l}hPa`][h];
     });
     const d = o.wind_direction_10m[h] * rad, s = o.wind_speed_10m[h];
-    f[b] = o.temperature_2m[h]; f[b + 1] = o.dew_point_2m[h]; f[b + 2] = o.surface_pressure[h]; f[b + 3] = -s * Math.sin(d); f[b + 4] = -s * Math.cos(d); f[b + 7] = x.elevation;
+    f[b] = o.temperature_2m[h]; f[b + 1] = o.dew_point_2m[h]; f[b + 2] = o.surface_pressure[h]; f[b + 3] = -s * Math.sin(d); f[b + 4] = -s * Math.cos(d); f[b + 5] = Math.max(0, o.precipitation?.[h] ?? 0); f[b + 7] = x.elevation; // b+5: analysis precip rate (mm/h)
   });
   return { ana, T0: Date.parse(R[0].hourly.time[0] + 'Z'), npts, nh };
 }
