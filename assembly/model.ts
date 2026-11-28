@@ -4,6 +4,7 @@ const NL: i32 = 15;
 const ST: i32 = 83; // floats per analysis column: NL*5 + 8
 const LV: StaticArray<f64> = [1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250, 200, 150];
 const I850: i32 = 5, I700: i32 = 7, I500: i32 = 9;
+const OEFF: f64 = 0.6, ODZ: f64 = 2500; // orographic precipitation efficiency, depth of the lifted moist layer (m)
 const CORI: f64 = 8.2e-5, GP: f64 = 4, TAU: f64 = 14400, CD: f64 = 0.004, LH: f64 = 2500;
 // run-time settings (see setConfig)
 let DT: f64 = 600, DTC: f64 = 0.4, DECAY: f64 = 0.7788007830714049, DPAR: f64 = 30, MUSTEP: f64 = 0;
@@ -20,7 +21,8 @@ let U = new Float32Array(0), V = new Float32Array(0), TH = new Float32Array(0), 
   PS = new Float32Array(0), PK = new Float32Array(0), PM = new Float32Array(0), ZTc = new Float32Array(0), SLP = new Float32Array(0),
   LPI = new Float32Array(0), LPL = new Float32Array(0), LPE = new Float32Array(0), LPM = new Float32Array(0), COSZ = new Float32Array(0),
   WT = new Float32Array(0), ANA = new Float32Array(0), COLLON = new Float32Array(0), OUT = new Float32Array(0),
-  THT = new Float32Array(0), QT = new Float32Array(0), T2T = new Float32Array(0);
+  THT = new Float32Array(0), QT = new Float32Array(0), T2T = new Float32Array(0),
+  RO = new Float32Array(0), UOR = new Float32Array(0), VOR = new Float32Array(0), RHM = new Float32Array(0), QLM = new Float32Array(0), PGF = new Float32Array(0);
 let MASK = new Uint8Array(0), IX = new Int32Array(0);
 
 export function init(w: i32, h: i32, npts: i32, nh: i32): void {
@@ -34,6 +36,7 @@ export function init(w: i32, h: i32, npts: i32, nh: i32): void {
   LPI = new Float32Array(NC); LPL = new Float32Array(NC); LPE = new Float32Array(NC); LPM = new Float32Array(NC); COSZ = new Float32Array(w);
   MASK = new Uint8Array(NC); IX = new Int32Array(4 * NC); WT = new Float32Array(4 * NC); ANA = new Float32Array(npts * nh * ST);
   COLLON = new Float32Array(w); OUT = new Float32Array(11 * NC);
+  RO = new Float32Array(NC); UOR = new Float32Array(NC); VOR = new Float32Array(NC); RHM = new Float32Array(NC); QLM = new Float32Array(NC); PGF = new Float32Array(NC);
 }
 // pointers so JS can build typed-array views onto wasm memory
 export function ptr(id: i32): usize {
@@ -51,6 +54,7 @@ export function ptr(id: i32): usize {
 }
 
 @inline function f(a: Float32Array, k: i32): f64 { return <f64>unchecked(a[k]); }
+@inline function c01(v: f64): f64 { return v < 0 ? 0 : v > 1 ? 1 : v; }
 @inline function cl(v: f64, a: f64): f64 { return v < -a ? -a : v > a ? a : v; }
 @inline function es(T: f64): f64 { return 6.112 * Math.exp(17.67 * T / (T + 243.5)); }
 @inline function rs(p: f64, T: f64): f64 { const e = es(T); return 0.622 * e / (p - e); }
@@ -81,18 +85,38 @@ export function updateForcing(h: i32): void {
   HH = h < NHF ? h : NHF - 1;
   const b = 5 * NL;
   for (let c = 0; c < NC; c++) {
-    const zc = g(c, b + 7), zt = f(ZTc, c), dz = zc - zt, t2 = g(c, b) + dz * 0.0065, td2 = Math.min(t2, g(c, b + 1) + dz * 0.002), ps = f(PS, c);
+    const zc = g(c, b + 7), zt = f(ZTc, c), dz = zc - zt, ps = f(PS, c);
+    let t2 = g(c, b) + dz * 0.0065, td2 = g(c, b + 1) + dz * 0.002;
+    // terrain well above the smoothed analysis surface: lapsing 2 m T (6.5 K/km) and Td (2 K/km) saturates every mountain cell, so use the
+    // free-air T/Td from the pressure-level analysis at the terrain pressure instead (blended in over 50-550 m of height difference)
+    const wf = c01((-dz - 50.0) / 500.0);
+    if (wf > 0 && ps < LV[0] - 5.0) {
+      let k = 0; while (k < NL - 2 && LV[k + 1] >= ps) k++;
+      const fr = c01((Math.log(LV[k]) - Math.log(ps)) / (Math.log(LV[k]) - Math.log(LV[k + 1])));
+      const tf = g(c, k) + fr * (g(c, k + 1) - g(c, k)), tdf = Math.min(tf, g(c, NL + k) + fr * (g(c, NL + k + 1) - g(c, NL + k)));
+      t2 += wf * (tf - t2); td2 += wf * (tdf - td2);
+    }
+    td2 = Math.min(t2, td2);
     let kf = 0; while (kf < NL - 1 && !(LV[kf] < ps - 25.0)) kf++;
     UBG[c] = <f32>(0.5 * (g(c, b + 3) + g(c, 2 * NL + kf))); VBG[c] = <f32>(0.5 * (g(c, b + 4) + g(c, 3 * NL + kf)));
     US[c] = <f32>(0.5 * (g(c, 2 * NL + I700) + g(c, 2 * NL + I500))); VS[c] = <f32>(0.5 * (g(c, 3 * NL + I700) + g(c, 3 * NL + I500)));
     THT[c] = <f32>((t2 + 273.15) * Math.pow(1000.0 / ps, 0.2857)); QT[c] = <f32>rs(ps, td2); T2T[c] = <f32>t2;
     QFT[c] = <f32>Math.min(f(QT, c), rs(850.0, g(c, NL + I850)));
     TH0[c] = THT[c]; // thermal pressure gradient acts on departures from the large-scale temperature
+    // cloud-layer means (25-200 hPa above the surface, ~0.3-2.5 km AGL): wind drives orographic lift and rain drift; RH gates condensation
+    let su: f64 = 0, sv: f64 = 0, sr: f64 = 0, sq: f64 = 0, cn: f64 = 0;
+    for (let k = 0; k < NL; k++) if (LV[k] < ps - 25.0 && LV[k] >= ps - 200.0) {
+      const Tk = g(c, k), Dk = Math.min(g(c, NL + k), Tk);
+      su += g(c, 2 * NL + k); sv += g(c, 3 * NL + k); sr += es(Dk) / es(Tk); sq += rs(LV[k], Dk); cn += 1.0;
+    }
+    if (cn == 0) { const Tk = g(c, kf), Dk = Math.min(g(c, NL + kf), Tk); su = g(c, 2 * NL + kf); sv = g(c, 3 * NL + kf); sr = es(Dk) / es(Tk); sq = rs(LV[kf], Dk); cn = 1.0; }
+    UOR[c] = <f32>(su / cn); VOR[c] = <f32>(sv / cn); RHM[c] = <f32>(sr / cn); QLM[c] = <f32>(sq / cn);
+    PGF[c] = <f32>Math.max(0.0, g(c, b + 5)); // analysis (GFS/HRRR) precipitation rate, mm/h
   }
 }
 export function initFromForcing(): void {
   for (let c = 0; c < NC; c++) {
-    U[c] = UBG[c]; V[c] = VBG[c]; TH[c] = THT[c]; Q[c] = QT[c]; QC[c] = 0; RC[c] = 0; PR[c] = 0;
+    U[c] = UBG[c]; V[c] = VBG[c]; TH[c] = THT[c]; Q[c] = QT[c]; QC[c] = 0; RC[c] = 0; RO[c] = PGF[c]; PR[c] = PGF[c];
     const ps = f(PS, c), t2 = f(T2T, c);
     THSST[c] = <f32>((t2 + 274.15) * Math.pow(1000.0 / ps, 0.2857)); QSST[c] = <f32>rs(ps, t2 + 1.0);
     BOW[c] = <f32>(0.15 + 0.25 * (1.0 - Math.min(1.0, f(Q, c) / rs(ps, t2))));
@@ -102,7 +126,7 @@ export function initFromForcing(): void {
 export function substep(ut: f64, sp0: f64, cp0: f64): void {
   for (let i = 0; i < W; i++) COSZ[i] = <f32>(sp0 + cp0 * Math.cos((ut + f(COLLON, i) / 15.0 - 12.0) * Math.PI / 12.0));
   for (let k = 0; k < NC; k++) { UA[k] = U[k]; VA[k] = V[k]; }
-  adv(U, UA, VA); adv(V, UA, VA); adv(TH, UA, VA); adv(Q, UA, VA); adv(QC, UA, VA); adv(RC, US, VS);
+  adv(U, UA, VA); adv(V, UA, VA); adv(TH, UA, VA); adv(Q, UA, VA); adv(QC, UA, VA); adv(RC, US, VS); adv(RO, UOR, VOR);
   for (let r = 0; r < H; r++) for (let i = 0; i < W; i++) {
     const k = r * W + i, ps = f(PS, k), inner = r > 0 && r < H - 1 && i > 0 && i < W - 1;
     const rho = ps * 100.0 / (287.0 * f(TH, k) * f(PK, k));
@@ -125,10 +149,22 @@ export function substep(ut: f64, sp0: f64, cp0: f64): void {
     const pm = ps - 50.0, qs = rs(pm, th * f(PM, k) - 273.15);
     if (q > qs) { const c = 0.5 * (q - qs); q -= c; qc += c; th += LH * c; }
     else if (qc > 0) { const e = Math.min(qc, 0.5 * (qs - q)); qc -= e; q += e; th -= LH * e; }
-    let rml: f64 = 0;
-    if (qc > 1.5e-4) { const cv = (qc - 1.5e-4) * DT / 1800.0; qc -= cv; rml = cv * rho * 1000.0 / DT * 3600.0; }
-    const wo = un * hx + vn * hy; let ro: f64 = 0;
-    if (wo > 0) { ro = 3600.0 * 0.08 * Math.max(0.0, (q / qs - 0.7) / 0.3) * rho * q * wo; const sink = Math.min(q * 0.5, ro / 3600.0 / (rho * 1000.0) * DT); q -= sink; th += LH * sink; }
+    // Kessler-type warm rain as in WRF's kessler scheme: autoconversion above 1 g/kg at 1e-3 /s, plus accretion of cloud by falling rain (seeder-feeder)
+    const rop = f(RO, k); let rml: f64 = 0, cv: f64 = 0;
+    if (qc > 1.0e-3) cv = (qc - 1.0e-3) * Math.min(1.0, DT * 1.0e-3);
+    if (rop > 0.0 && qc > cv) cv += (qc - cv) * Math.min(1.0, DT * 2.2 * Math.pow(rop / 3600.0 / (rho * 5.0), 0.875));
+    // a slab holds one 'cloud'; shallow marine stratus under dry air only drizzles, so warm-rain efficiency scales with how moist the layer above is
+    const gl = c01((f(RHM, k) - 0.8) / 0.15);
+    if (cv > 0) { qc -= cv; rml = cv * rho * 1000.0 / DT * 3600.0 * (0.05 + 0.95 * gl); }
+    // orographic precipitation: condensation in terrain-forced ascent w = V.grad(h) of the cloud-layer flow, only where the layer is near-saturated;
+    // the rain relaxes (tau ~ 40 min) toward background GFS/HRRR precip + this term and is advected by the cloud-layer wind, so it drifts downwind (spillover)
+    const wo = f(UOR, k) * hx + f(VOR, k) * hy; let src = f(PGF, k);
+    if (wo > 0) {
+      const Tk = th * f(PK, k), gam = Math.max(0.0, 2.5e6 * 0.0055 / (461.5 * Tk * Tk) - 9.81 / (287.0 * Tk)), gate = gl;
+      const oro = Math.min(40.0, 3600.0 * OEFF * rho * wo * f(QLM, k) * gam * ODZ * gate);
+      const sink = Math.min(q * 0.5, oro / 3600.0 / (rho * 1000.0) * DT); q -= sink; th += LH * sink; src += oro;
+    }
+    let ron = rop + (1.0 - DECAY) * (src - rop);
     const rc = f(RC, k);
     if (rc > 0) { q -= Math.min(q * 0.5, DT * rc * 0.3 / 3600.0 / (rho * 1000.0)); th -= DT * rc * 8e-5; }
     const rcn = rc * DECAY;
@@ -138,7 +174,9 @@ export function substep(ut: f64, sp0: f64, cp0: f64): void {
       U[k] = <f32>(f(U, k) + rt * (f(UBG, k) - f(U, k))); V[k] = <f32>(f(V, k) + rt * (f(VBG, k) - f(V, k)));
       th += rt * (f(THT, k) - th); q += rt * (f(QT, k) - q); qc *= 1.0 - rt;
     }
-    TH[k] = <f32>th; Q[k] = <f32>Math.max(1e-5, q); QC[k] = <f32>qc; RC[k] = <f32>rcn; PR[k] = <f32>(ro + rml + rcn);
+    const bwr = <f64>(BW > 3 ? BW : 3);                  // storms enter through the edges: relax rain toward analysis precip there
+    if (de < bwr) { const wb2 = 1.0 - de / bwr, rt2 = Math.min(1.0, wb2 * wb2 * DT / 1200.0); ron += rt2 * (f(PGF, k) - ron); }
+    TH[k] = <f32>th; Q[k] = <f32>Math.max(1e-5, q); QC[k] = <f32>qc; RC[k] = <f32>rcn; RO[k] = <f32>ron; PR[k] = <f32>(ron + rml + rcn);
   }
 }
 
@@ -209,7 +247,7 @@ function diag(c: i32): void {
   }
   OUT[3 * NC + c] = <f32>Math.sqrt(ix * ix + iy * iy);
   const Rr = f(PR, c); let dbz: f64 = NaN, top: f64 = 0, vil: f64 = 0;
-  if (Rr > 0.02) {
+  if (Rr > 0.075) {  // ~5 dBZ: weaker drizzle is not shown as echo
     dbz = f(RC, c) > 1 ? 10.0 * Math.log10(300.0 * Math.pow(Rr, 1.4)) : 10.0 * Math.log10(200.0 * Math.pow(Rr, 1.6)); // convective vs stratiform Z-R
     let zf = eZ[n - 1];
     for (let k = 0; k < n; k++) if (eT[k] <= 0) { zf = k > 0 ? eZ[k - 1] + (eZ[k] - eZ[k - 1]) * eT[k - 1] / (eT[k - 1] - eT[k]) : zt; break; }
@@ -225,8 +263,9 @@ export function diagAll(h: i32): void { HH = h < NHF ? h : NHF - 1; for (let c =
 export function convInit(): void {
   for (let c = 0; c < NC; c++) {
     const mu = f(OUT, 4 * NC + c);
-    if (mu > 300 && f(RHF, c) > 0.5) {
-      const t = Math.min(40.0, 0.004 * (mu - 300.0) * Math.max(0.0, 1.0 + f(OUT, 5 * NC + c) / 75.0) * (0.3 + Math.min(1.5, 8.0 * f(SLP, c))));
+    if (mu > 500 && f(RHF, c) > 0.55) {
+      const dry = c01((f(RHM, c) - 0.3) / 0.4); // dry mid-levels suppress / entrain away new cells
+      const t = Math.min(40.0, 0.004 * (mu - 500.0) * Math.max(0.0, 1.0 + f(OUT, 5 * NC + c) / 75.0) * (0.5 + Math.min(1.0, 5.0 * f(SLP, c))) * dry);
       if (t > f(RC, c)) RC[c] = <f32>t;
     }
   }
