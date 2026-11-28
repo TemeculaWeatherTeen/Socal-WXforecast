@@ -111,7 +111,7 @@ export function updateForcing(h: i32): void {
     }
     if (cn == 0) { const Tk = g(c, kf), Dk = Math.min(g(c, NL + kf), Tk); su = g(c, 2 * NL + kf); sv = g(c, 3 * NL + kf); sr = es(Dk) / es(Tk); sq = rs(LV[kf], Dk); cn = 1.0; }
     UOR[c] = <f32>(su / cn); VOR[c] = <f32>(sv / cn); RHM[c] = <f32>(sr / cn); QLM[c] = <f32>(sq / cn);
-    PGF[c] = <f32>Math.max(0.0, g(c, b + 5)); // analysis (GFS/HRRR) precipitation rate, mm/h
+    PGF[c] = <f32>Math.max(0.0, g(c, b + 5)); // frame-0 precipitation rate (mm/h); used ONLY to seed rain at initialisation
   }
 }
 export function initFromForcing(): void {
@@ -157,8 +157,8 @@ export function substep(ut: f64, sp0: f64, cp0: f64): void {
     const gl = c01((f(RHM, k) - 0.8) / 0.15);
     if (cv > 0) { qc -= cv; rml = cv * rho * 1000.0 / DT * 3600.0 * (0.05 + 0.95 * gl); }
     // orographic precipitation: condensation in terrain-forced ascent w = V.grad(h) of the cloud-layer flow, only where the layer is near-saturated;
-    // the rain relaxes (tau ~ 40 min) toward background GFS/HRRR precip + this term and is advected by the cloud-layer wind, so it drifts downwind (spillover)
-    const wo = f(UOR, k) * hx + f(VOR, k) * hy; let src = f(PGF, k);
+    // the rain relaxes (tau ~ 40 min) toward this term and is advected by the cloud-layer wind, so it drifts downwind (spillover)
+    const wo = f(UOR, k) * hx + f(VOR, k) * hy; let src = 0.0;                        // no outside rain source: rain comes only from this model's own physics (initial rain is seeded once from frame 0)
     if (wo > 0) {
       const Tk = th * f(PK, k), gam = Math.max(0.0, 2.5e6 * 0.0055 / (461.5 * Tk * Tk) - 9.81 / (287.0 * Tk)), gate = gl;
       const oro = Math.min(40.0, 3600.0 * OEFF * rho * wo * f(QLM, k) * gam * ODZ * gate);
@@ -174,8 +174,6 @@ export function substep(ut: f64, sp0: f64, cp0: f64): void {
       U[k] = <f32>(f(U, k) + rt * (f(UBG, k) - f(U, k))); V[k] = <f32>(f(V, k) + rt * (f(VBG, k) - f(V, k)));
       th += rt * (f(THT, k) - th); q += rt * (f(QT, k) - q); qc *= 1.0 - rt;
     }
-    const bwr = <f64>(BW > 3 ? BW : 3);                  // storms enter through the edges: relax rain toward analysis precip there
-    if (de < bwr) { const wb2 = 1.0 - de / bwr, rt2 = Math.min(1.0, wb2 * wb2 * DT / 1200.0); ron += rt2 * (f(PGF, k) - ron); }
     TH[k] = <f32>th; Q[k] = <f32>Math.max(1e-5, q); QC[k] = <f32>qc; RC[k] = <f32>rcn; RO[k] = <f32>ron; PR[k] = <f32>(ron + rml + rcn);
   }
 }
