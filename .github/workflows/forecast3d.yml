@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # lets this run start the pages deployment
 
 concurrency:
   group: forecast3d
@@ -38,7 +39,7 @@ jobs:
 
       - run: npm install
 
-      - run: mkdir -p wasm && npm run build:core3d
+      - run: mkdir -p wasm && npm run build:wasm && npm run build:core3d
 
       - name: Prepare GitHub Pages publishing worktree
         run: |
@@ -61,7 +62,14 @@ jobs:
         env:
           HOURS: ${{ inputs.hours }}
           PUBLISH_DIR: ../gh-pages
+          PAGES_WORKFLOW: pages.yml
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/forecast3d.mjs gfsdata
+
+      - name: Deploy the final snapshot (fails the run if deployment cannot be started)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref "$GITHUB_REF_NAME"
 
       - uses: actions/upload-artifact@v4
         with:

@@ -1,11 +1,9 @@
-# Builds the WASM core, runs the high-accuracy 60 h forecast (jobs may run up to 6 h), and publishes site + frames to GitHub Pages.
+# Legacy 2-D forecast: manual and artifact-only, so it cannot overwrite the hourly 3-D site.
 name: forecast
 on:
-  schedule: [{ cron: "30 5,11,17,23 * * *" }]   # after each GFS cycle has reached Open-Meteo
   workflow_dispatch:
-  push: { branches: [main] }
-permissions: { contents: read, pages: write, id-token: write }
-concurrency: { group: pages, cancel-in-progress: true }
+permissions: { contents: read }
+concurrency: { group: forecast-2d, cancel-in-progress: true }
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,12 +16,5 @@ jobs:
       - run: mkdir -p wasm && npm run build:wasm
       - run: npm run forecast
       - run: cp -r index.html style.css js wasm site/
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: site }
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
-    steps:
-      - id: d
-        uses: actions/deploy-pages@v4
+      - uses: actions/upload-artifact@v4
+        with: { name: forecast-2d-site, path: site }
