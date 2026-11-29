@@ -1,0 +1,63 @@
+# Test run of the real WRF model at 3 km over SoCal. Manual only; does not touch the website.
+name: wrf-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "Forecast hours (1-18)"
+        required: true
+        default: "3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wrf-test
+  cancel-in-progress: true
+
+env:
+  CACHE_KEY: wrf-v4.7.1-wps-v4.6.0-1
+  PACKAGES: gfortran gcc g++ make m4 csh perl cmake libopenmpi-dev openmpi-bin libnetcdf-dev libnetcdff-dev netcdf-bin
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: wrf-dist
+          key: ${{ env.CACHE_KEY }}
+      - name: Compile WRF and WPS (only when not cached)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q $PACKAGES
+          bash wrf/build.sh wrf-dist
+
+  run:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: wrf-dist
+          key: ${{ env.CACHE_KEY }}
+          fail-on-cache-miss: true
+      - run: sudo apt-get update -q && sudo apt-get install -y -q $PACKAGES python3-numpy python3-netcdf4 python3-matplotlib
+      - name: Run WPS and WRF
+        env:
+          HOURS: ${{ inputs.hours }}
+        run: |
+          [[ "$HOURS" =~ ^[0-9]+$ ]] && [ "$HOURS" -ge 1 ] && [ "$HOURS" -le 18 ] || { echo "::error::hours must be 1-18"; exit 1; }
+          bash wrf/run.sh wrf-dist "$HOURS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wrf-test-results
+          path: wrf-out
+          if-no-files-found: ignore

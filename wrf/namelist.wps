@@ -1,0 +1,32 @@
+&share
+ wrf_core = 'ARW',
+ max_dom = 1,
+ start_date = '@START@',
+ end_date   = '@END@',
+ interval_seconds = 3600
+/
+&geogrid
+ parent_id = 1,
+ parent_grid_ratio = 1,
+ i_parent_start = 1,
+ j_parent_start = 1,
+ e_we = 241,
+ e_sn = 151,
+ geog_data_res = 'default',
+ dx = 3000,
+ dy = 3000,
+ map_proj = 'lambert',
+ ref_lat = 33.75,
+ ref_lon = -117.75,
+ truelat1 = 33.75,
+ truelat2 = 33.75,
+ stand_lon = -117.75,
+ geog_data_path = '@GEOG@'
+/
+&ungrib
+ out_format = 'WPS',
+ prefix = 'FILE',
+/
+&metgrid
+ fg_name = 'FILE'
+/
