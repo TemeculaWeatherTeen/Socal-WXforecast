@@ -1,1 +1,1 @@
-{"T0":1795953600000,"cycle":"2026-11-29T12Z","W":241,"H":133,"nh":17,"fields":["dbz","etop","vil","ivt","mucape","mlcin","li","t2m","gust","wind","pcp"],"config":{"engine":"core3d","dt":20,"nsub":12,"nl":32,"bw":20,"dx":2500}}
+{"T0":1795953600000,"cycle":"2026-11-29T12Z","W":241,"H":133,"nh":18,"fields":["dbz","etop","vil","ivt","mucape","mlcin","li","t2m","gust","wind","pcp"],"config":{"engine":"core3d","dt":20,"nsub":12,"nl":32,"bw":20,"dx":2500}}
