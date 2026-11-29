@@ -14,7 +14,8 @@ async function fromAction() {
   ui.T0 = man.T0; ui.load = async h => new Uint8Array(await (await fetch(`data/h${String(h).padStart(2, '0')}.bin`)).arrayBuffer());
   ui.terrain = new Int16Array(await (await fetch('data/terrain.bin')).arrayBuffer());
   $('hr').max = man.nh - 1; await showFrame(man.nh - 1); addOverlay(map);
-  setStatus(`2.5 km forecast from ${man.cycle} · latest completed hour +${man.nh - 1}`);
+  const start = new Date(man.T0).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', weekday: 'short', hour: 'numeric' });
+  setStatus(`2.5 km forecast from ${man.source || 'GFS'} ${start} PT (${man.cycle}) · latest completed hour +${man.nh - 1}`);
   // The Pages branch is republished after each completed hour. Poll its manifest so
   // an already-open viewer can discover new frames without a manual page refresh.
   let knownNh = man.nh, knownCycle = man.cycle;

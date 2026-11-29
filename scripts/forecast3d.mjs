@@ -48,7 +48,7 @@ export async function runForecast({ gfsDir, grid, ZT, FD, hours = 24, dt: dtGive
     fs.writeFileSync(`${outDir}/h${String(h).padStart(2, '0')}.bin`, P);
   };
   const writeManifest = nh => fs.writeFileSync(`${outDir}/manifest.json`, JSON.stringify({
-    T0: gfs.T0, cycle: gfs.meta.cycle.slice(0, 13) + 'Z', W, H, nh,
+    T0: gfs.T0, source: gfs.meta.source || 'GFS', cycle: gfs.meta.cycle.slice(0, 13) + 'Z', W, H, nh,
     fields: FD.map(f => f[0]), config: { engine: 'core3d', dt, nsub, nl, bw, dx }
   }));
   frame(0); writeManifest(1); log('hour +0 written (initial state)');

@@ -17,11 +17,15 @@ In the repository on GitHub:
 1. Open **Settings → Pages**.
 2. Under **Build and deployment**, set **Source** to **GitHub Actions**.
 
+## Input data
+
+The initial state is the hour-0 HRRR (3 km) analysis, and the lateral boundaries come from later forecast hours of the same HRRR run, every 3 hours (`scripts/gfs/fetch_hrrr.py`). HRRR runs every hour; only the 00/06/12/18Z runs go past 18 hours, so asking for more than 18 hours uses one of those, which can be several hours older. If the HRRR fetch fails, the workflow uses GFS instead and shows a warning.
+
 ## Run
 
-The workflow runs on a schedule every 3 hours (00, 03, 06 ... 21 UTC) with a 24-hour forecast. GFS itself only updates every 6 hours, so some runs reuse the previous GFS cycle. To run by hand, open **Actions → forecast3d → Run workflow** and choose the length (1 to 48 hours).
+The workflow runs on a schedule every 3 hours (00, 03, 06 ... 21 UTC) with an 18-hour forecast. To run by hand, open **Actions → forecast3d → Run workflow** and choose the length (1 to 48 hours).
 
-The GFS fetch happens before model integration starts. Once the initial frame is prepared, the site is deployed at hour +0 and after each completed hour. The workflow also retains a downloadable artifact at the end.
+The input fetch happens before model integration starts. Once the initial frame is prepared, the site is deployed at hour +0 and after each completed hour. The workflow also retains a downloadable artifact at the end.
 
 ## Runtime and numerical settings
 
@@ -37,4 +41,4 @@ Validated at 2.5 km / 40 s with moist sheared flow, Coriolis and the full physic
 
 ## Physics in the core
 
-Hydrostatic terrain-following dynamics, WRF Kessler warm rain (T >= 0 C), WRF WSM3 cold-phase ice/snow processes (T < 0 C), implicit vertical mixing, and a land-surface energy balance (solar angle, longwave, bulk heat and moisture fluxes, slab skin temperature; ocean uses the GFS sea-surface temperature). Not yet included: a boundary-layer scheme beyond the mixing above, radiation through cloud layers, and CAPE / CIN / lifted-index / gust fields (these show as blank in the viewer).
+Hydrostatic terrain-following dynamics, WRF Kessler warm rain (T >= 0 C), WRF WSM3 cold-phase ice/snow processes (T < 0 C), implicit vertical mixing, and a land-surface energy balance (solar angle, longwave, bulk heat and moisture fluxes, slab skin temperature; ocean uses the sea-surface temperature from the input model). Not yet included: a boundary-layer scheme beyond the mixing above, radiation through cloud layers, and CAPE / CIN / lifted-index / gust fields (these show as blank in the viewer).

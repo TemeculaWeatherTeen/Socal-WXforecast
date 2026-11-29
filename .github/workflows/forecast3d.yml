@@ -10,7 +10,7 @@ on:
       hours:
         description: "Forecast hours (1-48)"
         required: true
-        default: "24"
+        default: "18"
 
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
     environment:
       name: github-pages
     env:
-      HOURS: ${{ inputs.hours || '24' }}   # scheduled runs have no inputs
+      HOURS: ${{ inputs.hours || '18' }}   # scheduled runs have no inputs
 
     steps:
       - uses: actions/checkout@v4
@@ -56,8 +56,14 @@ jobs:
           mkdir -p site
           cp -r index.html style.css js wasm site/
 
-      - name: Fetch GFS 0.25 degree (initial state + boundary frames)
-        run: python3 scripts/gfs/fetch_gfs.py gfsdata --hours $(seq -s, 0 3 $(( (HOURS + 2) / 3 * 3 )))
+      - name: Fetch HRRR 3 km (initial state + boundary frames), GFS if HRRR is unavailable
+        run: |
+          frames=$(seq -s, 0 3 $(( (HOURS + 2) / 3 * 3 )))
+          if ! python3 scripts/gfs/fetch_hrrr.py gfsdata --hours "$frames"; then
+            echo "::warning::HRRR fetch failed, using GFS instead"
+            rm -rf gfsdata
+            python3 scripts/gfs/fetch_gfs.py gfsdata --hours "$frames"
+          fi
 
       - name: Start the 2.5 km 3-D core in the background
         env:
