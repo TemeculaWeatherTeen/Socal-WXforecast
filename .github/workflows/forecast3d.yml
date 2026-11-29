@@ -1,28 +1,69 @@
 
-# EXPERIMENTAL 3-D core run (manual only). GFS supplies the hour-0 state and lateral-boundary frames; everything inside is computed by assembly/core3d.ts.
-# Uploads the frames as an artifact; it does NOT deploy to Pages, so the live site is untouched until you decide to switch.
 name: forecast3d
+
 on:
   workflow_dispatch:
     inputs:
-      hours: { description: "forecast hours", default: "24" }
-permissions: { contents: read }
+      hours:
+        description: "Forecast hours"
+        required: true
+        default: "24"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: forecast3d
+  cancel-in-progress: false
+
 jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 360
+
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with:
+          node-version: 22
+
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with:
+          python-version: "3.12"
+
       - run: pip install eccodes numpy
+
       - run: npm install
+
       - run: mkdir -p wasm && npm run build:core3d
-      - name: fetch GFS 0.25 deg (initial state + boundary frames)
+
+      - name: Prepare GitHub Pages publishing worktree
+        run: |
+          git fetch origin '+refs/heads/gh-pages:refs/remotes/origin/gh-pages' || true
+          if git show-ref --verify --quiet refs/remotes/origin/gh-pages; then
+            git worktree add -B gh-pages ../gh-pages refs/remotes/origin/gh-pages
+          else
+            git worktree add -B gh-pages ../gh-pages HEAD
+          fi
+
+      - name: Prepare website files
+        run: |
+          mkdir -p site
+          cp -r index.html style.css js wasm site/
+
+      - name: Fetch GFS 0.25 degree (initial state + boundary frames)
         run: python3 scripts/gfs/fetch_gfs.py gfsdata --hours $(seq -s, 0 3 ${{ inputs.hours }})
-      - name: run the 3-D core
-        run: HOURS=${{ inputs.hours }} node scripts/forecast3d.mjs gfsdata
+
+      - name: Run 2.5 km 3-D core and publish every completed hour
+        env:
+          HOURS: ${{ inputs.hours }}
+          PUBLISH_DIR: ../gh-pages
+        run: node scripts/forecast3d.mjs gfsdata
+
       - uses: actions/upload-artifact@v4
-        with: { name: forecast3d-frames, path: site/data }
+        with:
+          name: forecast3d-frames
+          path: site/data
