@@ -9,8 +9,10 @@ const CORI: f64 = 8.2e-5, GP: f64 = 4, TAU: f64 = 14400, CD: f64 = 0.004, LH: f6
 // run-time settings (see setConfig)
 let DT: f64 = 600, DTC: f64 = 0.4, DECAY: f64 = 0.7788007830714049, DPAR: f64 = 30, MUSTEP: f64 = 0;
 let BLK: i32 = 2, BW: i32 = 0, HH: i32 = 0, NHF: i32 = 1, NPTS: i32 = 0;
+let DXM: f64 = 1500.0;   // grid spacing (m), set from js/config.js DX
+export function setDx(dx: f64): void { DXM = dx; }
 export function setConfig(dt: f64, dp: f64, muStep: f64, blk: i32, bw: i32): void {
-  DT = dt; DTC = dt / 1500.0; DECAY = Math.exp(-dt / 2400.0); DPAR = dp; MUSTEP = muStep; BLK = blk; BW = bw;
+  DT = dt; DTC = dt / DXM; DECAY = Math.exp(-dt / 2400.0); DPAR = dp; MUSTEP = muStep; BLK = blk; BW = bw;
 }
 
 let W: i32 = 0, H: i32 = 0, NC: i32 = 0;
@@ -132,9 +134,9 @@ export function substep(ut: f64, sp0: f64, cp0: f64): void {
     const rho = ps * 100.0 / (287.0 * f(TH, k) * f(PK, k));
     let gx: f64 = 0, gy: f64 = 0, hx: f64 = 0, hy: f64 = 0;
     if (inner) {
-      gx = (f(TH, k + 1) - f(TH0, k + 1) - f(TH, k - 1) + f(TH0, k - 1)) / 3000.0;
-      gy = (f(TH, k - W) - f(TH0, k - W) - f(TH, k + W) + f(TH0, k + W)) / 3000.0;
-      hx = (f(ZTc, k + 1) - f(ZTc, k - 1)) / 3000.0; hy = (f(ZTc, k - W) - f(ZTc, k + W)) / 3000.0;
+      gx = (f(TH, k + 1) - f(TH0, k + 1) - f(TH, k - 1) + f(TH0, k - 1)) / (2.0 * DXM);
+      gy = (f(TH, k - W) - f(TH0, k - W) - f(TH, k + W) + f(TH0, k + W)) / (2.0 * DXM);
+      hx = (f(ZTc, k + 1) - f(ZTc, k - 1)) / (2.0 * DXM); hy = (f(ZTc, k - W) - f(ZTc, k + W)) / (2.0 * DXM);
     }
     const u0 = f(U, k), v0 = f(V, k), sp = Math.sqrt(u0 * u0 + v0 * v0), ub = f(UBG, k), vb = f(VBG, k);
     let un = cl(u0 + DT * (CORI * (v0 - vb) + GP * gx - CD * sp * u0 / 1000.0 - (u0 - ub) / TAU), 30);

@@ -8,13 +8,14 @@ const R_: f64 = 287.04, CP_: f64 = 1004.6, G_: f64 = 9.80665, KAP: f64 = R_ / CP
 
 let NX: i32 = 0, NY: i32 = 0, NL: i32 = 0, N2: i32 = 0, N3: i32 = 0, NU3: i32 = 0, NV3: i32 = 0;
 let FLAGS: i32 = 0;   // debug: bit0 no vmix, bit1 no diffuse, bit2 no drag, bit3 no relax
+let SURF: i32 = 0, DOY: f64 = 150, TSEC: f64 = 0;   // surface scheme on/off, day of year, seconds since 00 UTC
 let DIFFM: f64 = 0.0;   // momentum diffusion: OFF by default (Laplacian smoothing of u,v along sloping sigma surfaces destabilised the lee flow)
 let QC0: f64 = 0.001;   // Kessler autoconversion threshold (kg/kg); WRF default 1e-3
 let DX: f64 = 3000, PT: f64 = 5000, BW: i32 = 6, TAUB: f64 = 900, DIFF: f64 = 0.04, REFSUB: i32 = 1;
 const F0 = new Float32Array(0);
 let U = F0, V = F0, T = F0, QV = F0, QC = F0, QR = F0, PH = F0, PHR = F0, TV = F0, TR = F0, PI = F0, PIR = F0, PHIS = F0, PRATE = F0, FC = F0,
   CD = F0, PGUR = F0, PGVR = F0, TMP = F0, SD = F0, DPI = F0, OUT = F0, SI = F0, SM = F0, DS = F0,
-  EXN = F0, KK = F0, DZL = F0, TU0 = F0, TU1 = F0, TV0 = F0, TV1 = F0, TT0 = F0, TT1 = F0, TQ0 = F0, TQ1 = F0, TP0 = F0, TP1 = F0;
+  TG = F0, TGI = F0, LAND = F0, LATR = F0, LONC = F0, EXN = F0, KK = F0, DZL = F0, TU0 = F0, TU1 = F0, TV0 = F0, TV1 = F0, TT0 = F0, TT1 = F0, TQ0 = F0, TQ1 = F0, TP0 = F0, TP1 = F0;
 
 export function init(nx: i32, ny: i32, nl: i32, dx: f64, pt: f64, bw: i32): void {
   NX = nx; NY = ny; NL = nl; DX = dx; PT = pt; BW = bw; N2 = nx * ny; N3 = N2 * nl; NU3 = (nx + 1) * ny * nl; NV3 = nx * (ny + 1) * nl;
@@ -22,6 +23,7 @@ export function init(nx: i32, ny: i32, nl: i32, dx: f64, pt: f64, bw: i32): void
   T = new Float32Array(N3); QV = new Float32Array(N3); QC = new Float32Array(N3); QR = new Float32Array(N3);
   PH = new Float32Array(N3); PHR = new Float32Array(N3); TV = new Float32Array(N3); TR = new Float32Array(N3);
   PI = new Float32Array(N2); PIR = new Float32Array(N2); PHIS = new Float32Array(N2); PRATE = new Float32Array(N2); CD = new Float32Array(N2); DPI = new Float32Array(N2);
+  TG = new Float32Array(N2); TGI = new Float32Array(N2); LAND = new Float32Array(N2); LATR = new Float32Array(ny); LONC = new Float32Array(nx);
   EXN = new Float32Array(N3); KK = new Float32Array((nl + 1) * N2); DZL = new Float32Array(N3);
   FC = new Float32Array(ny); PGUR = new Float32Array(NU3); PGVR = new Float32Array(NV3);
   TMP = new Float32Array(NU3 > NV3 ? NU3 : NV3); SD = new Float32Array((nl + 1) * N2); OUT = new Float32Array(8 * N2);
@@ -37,6 +39,7 @@ export function ptr(id: i32): usize {
     case 15: return TU0.dataStart; case 16: return TU1.dataStart; case 17: return TV0.dataStart; case 18: return TV1.dataStart;
     case 19: return TT0.dataStart; case 20: return TT1.dataStart; case 21: return TQ0.dataStart; case 22: return TQ1.dataStart;
     case 23: return TP0.dataStart; case 24: return TP1.dataStart; case 25: return PH.dataStart; case 26: return SD.dataStart;
+    case 27: return TG.dataStart; case 28: return LAND.dataStart; case 29: return LATR.dataStart; case 30: return LONC.dataStart; case 31: return TGI.dataStart;
   }
   return 0;
 }
@@ -195,47 +198,101 @@ function drag(dt: f64): void {
   }
 }
 
-// ---------- WRF Kessler warm-rain microphysics (module_mp_kessler.F), column by column ----------
-let ACCR = F0;
+// ---------- microphysics: WRF Kessler (T >= 0 C) + WRF WSM3 cold-phase processes (T < 0 C) ----------
+// As in WSM3 the two condensate arrays are phase-dependent: QC = cloud water (T >= 0 C) or cloud ice (T < 0 C), QR = rain or snow.
+// Cold phase (module_mp_wsm3.F): ice deposition/sublimation (pisd), nucleation (pgen), aggregation to snow (paut), accretion of ice by snow (pacr),
+// snow deposition/sublimation (pres). Fall speeds from the WSM3 snow size distribution; snow melts (latent cooling) when it falls through 0 C.
+const PVTS: f64 = 20.0713, PRECS1: f64 = 5.2e6, PRECS2: f64 = 1.8689e7, PIDN0S: f64 = 6.2832e8, ROQIMAX: f64 = 8.125e-5, N0S: f64 = 2.0e6, DEN0: f64 = 1.28,
+  QCRMIN: f64 = 1.0e-9, RV_: f64 = 461.6, XLS_: f64 = 2.834e6, LF_: f64 = 3.34e5;
+@inline function diffus(t: f64, p: f64): f64 { return 8.794e-5 * Math.pow(t, 1.81) / p; }
+@inline function viscos(t: f64, den: f64): f64 { return 1.496e-6 * t * Math.sqrt(t) / (t + 120.0) / den; }
+@inline function n0sf(supcol: f64): f64 { return Math.max(Math.min(Math.exp(0.12 * supcol), 1.0e11 / N0S), 1.0); }
+function vtfall(qr: f64, rho: f64, rho0: f64, temp: f64): f64 {
+  if (qr <= 0) return 0;
+  if (temp >= 273.15) return 36.34 * Math.pow(Math.max(0.0, qr * 0.001 * rho), 0.1364) * Math.sqrt(rho0 / rho);              // rain (Kessler)
+  if (qr <= QCRMIN) return 0;
+  const rsl = 1.0 / Math.sqrt(Math.sqrt(PIDN0S * n0sf(273.15 - temp) / (rho * qr)));                                           // snow (WSM3)
+  return PVTS * Math.pow(rsl, 0.41) * Math.sqrt(DEN0 / rho);
+}
 function micro(dt: f64): void {
   const c1 = 0.001, c2 = QC0, c3 = 2.2, c4 = 0.875, f5 = 17.67 * (273.15 - 29.65) * 2.5e6 / CP_;
   for (let c = 0; c < N2; c++) {
     const pi = f(PI, c);
-    // --- sedimentation of rain (time-split upwind, as WRF) ---
+    // --- sedimentation (time-split upwind); snow falling into a warm layer melts and cools it ---
     let rho0: f64 = 0, crmax: f64 = 0;
     for (let k = 0; k < NL; k++) {
       const p = PT + f(SM, k) * pi, n = k * N2 + c, rho = p / (R_ * f(T, n)), dz = R_ * f(T, n) * pi * f(DS, k) / (p * G_);
       if (k == 0) rho0 = rho;
-      const qrr = Math.max(0.0, f(QR, n) * 0.001 * rho), vt = 36.34 * Math.pow(qrr, 0.1364) * Math.sqrt(rho0 / rho);
-      crmax = Math.max(crmax, vt * dt / dz);
+      crmax = Math.max(crmax, vtfall(f(QR, n), rho, rho0, f(T, n)) * dt / dz);
     }
     const nfall = <i32>Math.max(1.0, Math.ceil(crmax / 0.8)), dtf = dt / <f64>nfall; let rain: f64 = 0;
     for (let it = 0; it < nfall; it++) {
-      let fin: f64 = 0;                                     // flux arriving from the layer above (kg m-2 s-1)
+      let fin: f64 = 0, finCold = false;
       for (let k = NL - 1; k >= 0; k--) {
-        const p = PT + f(SM, k) * pi, n = k * N2 + c, rho = p / (R_ * f(T, n)), dz = R_ * f(T, n) * pi * f(DS, k) / (p * G_), qr = f(QR, n);
-        const qrr = Math.max(0.0, qr * 0.001 * rho), vt = 36.34 * Math.pow(qrr, 0.1364) * Math.sqrt(rho0 / rho), fout = rho * qr * vt;
-        QR[n] = <f32>Math.max(0.0, qr + dtf * (fin - fout) / (rho * dz)); fin = fout;
+        const p = PT + f(SM, k) * pi, n = k * N2 + c, tk = f(T, n), rho = p / (R_ * tk), dz = R_ * tk * pi * f(DS, k) / (p * G_), qr = f(QR, n);
+        const fout = rho * qr * vtfall(qr, rho, rho0, tk);
+        if (finCold && tk >= 273.15 && fin > 0) T[n] = <f32>(tk - Math.min(3.0, LF_ / CP_ * dtf * fin / (rho * dz)));      // melting
+        QR[n] = <f32>Math.max(0.0, qr + dtf * (fin - fout) / (rho * dz)); fin = fout; finCold = tk < 273.15;
         if (k == 0) rain += fout * dtf;
       }
     }
     PRATE[c] = <f32>(rain / dt * 3600.0);
-    // --- autoconversion / accretion / condensation / rain evaporation ---
+    // --- per-layer processes ---
     for (let k = 0; k < NL; k++) {
       const n = k * N2 + c, p = PT + f(SM, k) * pi, rho = p / (R_ * f(T, n)), rcgs = 0.001 * rho;
       let qc = f(QC, n), qr = f(QR, n), qv = f(QV, n), temp = f(T, n);
-      const factorn = 1.0 / (1.0 + c3 * dt * Math.pow(Math.max(0.0, qr), c4)), qrprod = qc * (1.0 - factorn) + factorn * c1 * dt * Math.max(qc - c2, 0.0);
-      qc = Math.max(qc - qrprod, 0.0); qr = Math.max(qr + qrprod, 0.0);
-      const es = esat(temp), qvs = 0.622 * es / (p - es), prod = (qv - qvs) / (1.0 + p / (p - es) * qvs * f5 / ((temp - 29.65) * (temp - 29.65)));
-      const rq = rcgs * qr, ern = Math.min(dt * (((1.6 + 124.9 * Math.pow(rq, 0.2046)) * Math.pow(rq, 0.525)) / (2.55e8 / (p * qvs) + 5.4e5)) * (Math.max(qvs - qv, 0.0) / (rcgs * qvs)),
-        Math.min(Math.max(-prod - qc, 0.0), qr));
-      const pr = Math.max(prod, -qc);
-      temp += 2.5e6 / CP_ * (pr - ern); qv = Math.max(qv - pr + ern, 0.0); qc += pr; qr -= ern;
-      T[n] = <f32>temp; QV[n] = <f32>qv; QC[n] = <f32>qc; QR[n] = <f32>qr;
+      if (temp >= 273.15) {
+        // Kessler (module_mp_kessler.F): autoconversion, accretion, saturation adjustment, rain evaporation
+        const factorn = 1.0 / (1.0 + c3 * dt * Math.pow(Math.max(0.0, qr), c4)), qrprod = qc * (1.0 - factorn) + factorn * c1 * dt * Math.max(qc - c2, 0.0);
+        qc = Math.max(qc - qrprod, 0.0); qr = Math.max(qr + qrprod, 0.0);
+        const es = esat(temp), qvs = 0.622 * es / (p - es), prod = (qv - qvs) / (1.0 + p / (p - es) * qvs * f5 / ((temp - 29.65) * (temp - 29.65)));
+        const rq = rcgs * qr, ern = Math.min(dt * (((1.6 + 124.9 * Math.pow(rq, 0.2046)) * Math.pow(rq, 0.525)) / (2.55e8 / (p * qvs) + 5.4e5)) * (Math.max(qvs - qv, 0.0) / (rcgs * qvs)),
+          Math.min(Math.max(-prod - qc, 0.0), qr));
+        const pr = Math.max(prod, -qc);
+        temp += 2.5e6 / CP_ * (pr - ern); qv = Math.max(qv - pr + ern, 0.0); qc += pr; qr -= ern;
+      } else {
+        // WSM3 cold phase
+        const qmin: f64 = 1.0e-12, tr = 273.16 / temp, supcol = 273.15 - temp, n0sfac = n0sf(supcol);
+        let qsi = Math.min(610.78 * Math.pow(tr, 0.5633) * Math.exp(23.16 * (1.0 - tr)), 0.99 * p); qsi = Math.max(0.622 * qsi / (p - qsi), qmin);
+        const rh = Math.max(qv / qsi, qmin), supsat = qv - qsi, satdt = supsat / dt, denfac = Math.sqrt(DEN0 / rho);
+        const w1 = rho * XLS_ * XLS_ / (1.414e3 * viscos(temp, rho) * rho * RV_ * temp * temp) + 1.0 / (qsi * diffus(temp, p));
+        const w2 = Math.cbrt(viscos(temp, rho) / diffus(temp, p)) / Math.sqrt(viscos(temp, rho)) * Math.sqrt(Math.sqrt(DEN0 / rho));
+        let rsl: f64 = 1.0e-5, rslb: f64 = Math.pow(1.0e-5, 0.41);
+        if (qr > QCRMIN) { rsl = 1.0 / Math.sqrt(Math.sqrt(PIDN0S * n0sfac / (rho * qr))); rslb = Math.pow(rsl, 0.41); }
+        const rsl2 = rsl * rsl, rsl3 = rsl2 * rsl, xni = Math.min(Math.max(5.38e7 * Math.pow(rho * Math.max(qc, qmin), 0.75), 1.0e3), 1.0e6);
+        let pacr: f64 = 0, pisd: f64 = 0, pres: f64 = 0, pgen: f64 = 0, paut: f64 = 0, sat = false;
+        if (qr > QCRMIN && qc > qmin) {
+          const dia = Math.min(11.9 * Math.sqrt(rho * qc / xni), 500.0e-6), vt2i = 1.49e4 * Math.pow(dia, 1.31), vt2s = PVTS * rslb * denfac, acr = 2.0 * rsl3 + 2.0 * dia * rsl2 + dia * dia * rsl;
+          pacr = Math.min(Math.PI * qc * Math.exp(-0.07 * supcol) * N0S * n0sfac * Math.abs(vt2s - vt2i) * acr / 4.0, qc / dt);
+        }
+        if (qc > 0) {
+          pisd = 4.0 * 11.9 * Math.sqrt(rho * qc / xni) * xni * (rh - 1.0) / w1;
+          if (pisd < 0) { pisd = Math.max(pisd, satdt / 2.0); pisd = Math.max(pisd, -qc / dt); } else pisd = Math.min(pisd, satdt / 2.0);
+          if (Math.abs(pisd) >= Math.abs(satdt)) sat = true;
+        }
+        if (qr > 0 && !sat) {
+          pres = (rh - 1.0) * n0sfac * (PRECS1 * rsl2 + PRECS2 * w2 * rsl2 * Math.sqrt(rsl * rslb)) / w1; const supice = satdt - pisd;
+          if (pres < 0) { pres = Math.max(pres, -qr / dt); pres = Math.max(Math.max(pres, satdt / 2.0), supice); } else pres = Math.min(Math.min(pres, satdt / 2.0), supice);
+          if (Math.abs(pisd + pres) >= Math.abs(satdt)) sat = true;
+        }
+        if (supsat > 0 && !sat) {
+          const supice = satdt - pisd - pres, xni0 = 1.0e3 * Math.exp(0.1 * supcol), roqi0 = 4.92e-11 * Math.pow(xni0, 1.33);
+          pgen = Math.max(0.0, (roqi0 / rho - Math.max(qc, 0.0)) / dt); pgen = Math.min(Math.min(pgen, satdt), supice);
+        }
+        if (qc > 0) paut = Math.max(0.0, (qc - ROQIMAX / rho) / dt);                      // ice -> snow once ice exceeds ~0.07 g/kg (Kessler needs 1 g/kg)
+        const qciik = Math.max(qmin, qc), delqci = (paut + pacr - pgen - pisd) * dt;
+        if (delqci >= qciik) { const fc = qciik / delqci; paut *= fc; pacr *= fc; pgen *= fc; pisd *= fc; }
+        const qik = Math.max(qmin, qv), delq = (pres + pgen + pisd) * dt;
+        if (delq >= qik) { const fq = qik / delq; pres *= fq; pgen *= fq; pisd *= fq; }
+        const dqv = -(pres + pgen + pisd);
+        qv += dqv * dt; qc = Math.max(qc - (paut + pacr - pgen - pisd) * dt, 0.0); qr = Math.max(qr + (paut + pacr + pres) * dt, 0.0); temp -= XLS_ / CP_ * dqv * dt;
+        const es = esat(temp), qvs = 0.622 * es / (p - es), cond = Math.min(Math.max((qv - qvs) / (1.0 + 2.5e6 * 2.5e6 * qvs / (CP_ * RV_ * temp * temp)), 0.0), Math.max(qv, 0.0));
+        qv -= cond; qc += cond; temp += cond * 2.5e6 / CP_;                                    // residual supersaturation wrt water -> condensate
+      }
+      T[n] = <f32>temp; QV[n] = <f32>qv; QC[n] = <f32>qc; QR[n] = <f32>(qr <= QCRMIN ? 0.0 : qr);
     }
   }
 }
-
 
 // ---------- vertical turbulent mixing (implicit): Louis-type K(Ri) in stable air, strong mixing where the column is statically unstable ----------
 let VA = new Float64Array(0), VB = new Float64Array(0), VC = new Float64Array(0), VD = new Float64Array(0), VX = new Float64Array(0);
@@ -295,6 +352,38 @@ function vmix(dt: f64): void {
   }
 }
 
+
+// ---------- surface: land slab energy balance + bulk fluxes into the lowest layer (fixed SST over sea) ----------
+// Shortwave from solar zenith angle (clear-sky transmissivity 0.75, reduced by cloud water path), Brunt-type longwave, bulk sensible/latent heat,
+// slab skin temperature (heat capacity 2e5 J m-2 K-1, weak restoring to its initial value). LAND: 1 land, 0 sea. Needs LATR, LONC, TG, LAND, TGI.
+export function enableSurface(on: i32, utcSec: f64, doy: f64): void { SURF = on; TSEC = utcSec; DOY = doy; }
+function surface(dt: f64): void {
+  const decl = 0.40928 * Math.sin(6.283185 * (284.0 + DOY) / 365.0), sdec = Math.sin(decl), cdec = Math.cos(decl), SIG = 5.670e-8;
+  virt();
+  for (let j = 0; j < NY; j++) {
+    const lat = f(LATR, j) * 0.017453293, slat = Math.sin(lat), clat = Math.cos(lat);
+    for (let i = 0; i < NX; i++) {
+      const c = j * NX + i, pi = f(PI, c), p0 = PT + f(SM, 0) * pi, ps = PT + pi, rho = p0 / (R_ * f(TV, c)), dz0 = R_ * f(TV, c) * pi * f(DS, 0) / (p0 * G_);
+      const land = f(LAND, c) > 0.5, tg = f(TG, c), ta = f(T, c), qa = f(QV, c);
+      const ub = 0.5 * (f(U, iu(i, j, 0)) + f(U, iu(i + 1, j, 0))), vb = 0.5 * (f(V, iv(i, j, 0)) + f(V, iv(i, j + 1, 0))), V00 = Math.sqrt(ub * ub + vb * vb);
+      let cwp: f64 = 0; for (let k = 0; k < NL; k++) cwp += f(QC, k * N2 + c) * pi * f(DS, k) / G_;
+      const cf = 1.0 - Math.exp(-cwp / 0.03), ha = ((TSEC / 3600.0 + f(LONC, i) / 15.0) - 12.0) * 0.261799, cosz = slat * sdec + clat * cdec * Math.cos(ha);
+      const sw = cosz > 0 ? 1361.0 * cosz * 0.75 * (1.0 - 0.75 * cf) : 0.0;
+      const exn0 = Math.pow(1.0e5 / p0, KAP), thA = ta * exn0, thG = tg * Math.pow(1.0e5 / ps, KAP);
+      const vc = 0.5 * Math.sqrt(Math.max(0.0, thG - thA)), V0 = Math.max(1.0, Math.sqrt(V00 * V00 + vc * vc));   // convective gustiness: free convection mixes even in calm air
+      const ri = G_ / (0.5 * (thA + thG)) * (thA - thG) * (0.5 * dz0) / (V0 * V0);
+      const fs = ri < 0 ? Math.min(3.0, Math.sqrt(1.0 - 15.0 * ri)) : 1.0 / ((1.0 + 10.0 * ri) * (1.0 + 10.0 * ri)), ch = (land ? 0.004 : 0.0012) * Math.max(0.05, fs);
+      const H = rho * CP_ * ch * V0 * (thG - thA) / exn0, beta = land ? 0.25 : 1.0, E = rho * ch * V0 * beta * (qvsat(ps, tg) - qa);
+      if (land) {
+        const e = qa * p0 / 0.622 * 0.01, eps0 = Math.min(0.95, Math.max(0.6, 0.52 + 0.065 * Math.sqrt(e))), eps = eps0 + (1.0 - eps0) * 0.9 * cf;
+        const lwn = 0.97 * (eps * SIG * ta * ta * ta * ta - SIG * tg * tg * tg * tg), rnet = 0.8 * sw + lwn - H - 2.5e6 * E;
+        TG[c] = <f32>(tg + dt * (rnet / 2.0e5 - (tg - f(TGI, c)) / 172800.0));
+      }
+      T[c] = <f32>(ta + dt * H / (rho * CP_ * dz0)); QV[c] = <f32>Math.max(1e-6, qa + dt * E / (rho * dz0));
+    }
+  }
+}
+
 // ---------- horizontal diffusion (Laplacian on departures from the reference for T) ----------
 function lap(a: Float32Array, nx: i32, ny: i32, nz: i32, cf: f64): void {
   for (let k = 0; k < nz; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
@@ -338,7 +427,7 @@ export function relax(wt: f64, dt: f64): void {
 export function step(dt: f64, nsub: i32, wt: f64): void {
   contin(); advectAll(dt); if ((FLAGS & 4) == 0) drag(dt);
   for (let s = 0; s < nsub; s++) fastStep(dt / <f64>nsub);
-  micro(dt); if ((FLAGS & 1) == 0) vmix(dt); if ((FLAGS & 2) == 0) diffuse(); relax(wt, dt);
+  micro(dt); if (SURF == 1) surface(dt); if ((FLAGS & 1) == 0) vmix(dt); if ((FLAGS & 2) == 0) diffuse(); relax(wt, dt); TSEC += dt;
 }
 
 // frame diagnostics: 0 composite dBZ, 1 precip rate mm/h, 2 lowest-layer T (C), 3 lowest-layer wind (m/s), 4 cloud water path (kg/m2), 5 PI (Pa), 6 max |u| (m/s) per column

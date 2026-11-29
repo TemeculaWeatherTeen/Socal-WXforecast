@@ -61,3 +61,6 @@ export function fillState(gfs, F, grid, ZT, PT, sigMid, dst, ring = 0) {
   for (let k = 0; k < nl; k++) for (let j = 0; j < H; j++) for (let i = 0; i <= W; i++) { const a = j * W + Math.max(i - 1, 0), b = j * W + Math.min(i, W - 1); if (!done[a] || !done[b]) continue; U[(k * H + j) * (W + 1) + i] = 0.5 * (Um[k * N2 + a] + Um[k * N2 + b]); }
   for (let k = 0; k < nl; k++) for (let j = 0; j <= H; j++) for (let i = 0; i < W; i++) { const a = Math.max(j - 1, 0) * W + i, b = Math.min(j, H - 1) * W + i; if (!done[a] || !done[b]) continue; V[(k * (H + 1) + j) * W + i] = 0.5 * (Vm[k * N2 + a] + Vm[k * N2 + b]); }
 }
+
+// Sample one GFS field at (lon, lat) (bilinear). Used for the land mask and skin / sea-surface temperature of the first frame.
+export function sampleField(gfs, F, name, lon, lat) { return sampler(gfs.meta)(F[name], lon, lat); }

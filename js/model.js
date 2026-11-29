@@ -1,5 +1,5 @@
 // Loads the WASM physics core, builds the initial state in its memory, steps it hour by hour.
-import { BOX, STEP, NLON, LV, NL, ST, W, H, NC, FD, mid, colLon, rowLat } from './config.js';
+import { BOX, STEP, NLON, LV, NL, ST, W, H, NC, FD, DX, mid, colLon, rowLat } from './config.js';
 const es = T => 6.112 * Math.exp(17.67 * T / (T + 243.5)), rs = (p, T) => { const e = es(T); return .622 * e / (p - e); };
 let wasm, S = {};
 
@@ -13,7 +13,7 @@ export async function loadModel(npts, nh = 1, bytes = null) {
   S.ANA = new Float32Array(buf, wasm.ptr(24), npts * nh * ST); S.COLLON = new Float32Array(buf, wasm.ptr(25), W); S.OUT = new Float32Array(buf, wasm.ptr(26), 11 * NC);
   S.THT = new Float32Array(buf, wasm.ptr(27), NC); S.QT = new Float32Array(buf, wasm.ptr(28), NC); S.T2T = new Float32Array(buf, wasm.ptr(29), NC);
 }
-export const configure = c => wasm.setConfig(c.dt, c.dp, c.muStep, c.blk, c.bw);
+export const configure = c => { wasm.setDx(DX); wasm.setConfig(c.dt, c.dp, c.muStep, c.blk, c.bw); };
 export const terrain = () => S.ZTc;
 
 export function setAnalysis(ana) {
