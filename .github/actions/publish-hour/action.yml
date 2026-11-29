@@ -1,0 +1,23 @@
+# Waits for the background forecast to finish one hour, then deploys that snapshot to GitHub Pages.
+name: publish-hour
+description: Deploy the site snapshot for one forecast hour
+inputs:
+  hour:
+    description: Forecast hour
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: wait
+      shell: bash
+      env:
+        HOUR: ${{ inputs.hour }}
+      run: bash .github/actions/publish-hour/wait.sh "$HOUR"
+    - uses: actions/upload-pages-artifact@v3
+      with:
+        name: pages-h${{ inputs.hour }}-${{ github.run_attempt }}
+        path: ${{ steps.wait.outputs.snapshot }}
+        retention-days: 1
+    - uses: actions/deploy-pages@v4
+      with:
+        artifact_name: pages-h${{ inputs.hour }}-${{ github.run_attempt }}

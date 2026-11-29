@@ -1,6 +1,6 @@
 // Forecast driver for the 3-D core. GFS enters in exactly two ways: the hour-0 initial state and lateral-boundary frames (edge ring only).
 // Everything inside the domain after hour 0 is computed by assembly/core3d.ts. Writes site/data/* in the same packed format the viewer already reads.
-//   node scripts/forecast3d.mjs GFS_DIR            (GFS_DIR from scripts/gfs/fetch_gfs.py)     env: HOURS (default 24), DT (default dx/62.5 s = 40 s at 2.5 km), NSUB (12), NL (32), PUBLISH_DIR (optional hourly GitHub Pages worktree)
+//   node scripts/forecast3d.mjs GFS_DIR            (GFS_DIR from scripts/gfs/fetch_gfs.py)     env: HOURS (default 24), DT (default dx/62.5 s = 40 s at 2.5 km), NSUB (12), NL (32), SNAPSHOT_DIR (optional: copy of the site after each hour, for deployment)
 import fs from 'node:fs';
 import { loadCore } from '../js/core3d.js';
 import { loadGfs, fillState, sampleField } from './gfs/to_core.mjs';
@@ -75,9 +75,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { W, H, DX, colLon, rowLat, FD } = await import('../js/config.js'), { loadTerrainNode } = await import('./terrain.mjs');
   const log = m => console.log(new Date().toISOString().slice(11, 19), m);
   await runForecast({ gfsDir: process.argv[2], grid: { W, H, colLon, rowLat, dx: DX }, ZT: await loadTerrainNode(log), FD, hours: +process.env.HOURS || 24, dt: +process.env.DT || null, nsub: +process.env.NSUB || 12, nl: +process.env.NL || 32, log,
-    onHour: process.env.PUBLISH_DIR ? async h => {
-      const { publishPages } = await import('./publish-pages.mjs');
-      await publishPages('site', process.env.PUBLISH_DIR, h, log);
+    // copy then rename, so the deploying step never sees a half-written snapshot
+    onHour: process.env.SNAPSHOT_DIR ? async h => {
+      const dst = `${process.env.SNAPSHOT_DIR}/h${h}`;
+      fs.cpSync('site', `${dst}.tmp`, { recursive: true });
+      fs.renameSync(`${dst}.tmp`, dst);
     } : null
   });
   log('finished');

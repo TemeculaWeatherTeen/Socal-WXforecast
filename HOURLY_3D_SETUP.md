@@ -6,7 +6,7 @@
 - The grid is 241 × 133 cells (32,053 horizontal columns), with 32 vertical levels by default.
 - Terrain is averaged over a footprint sized for the 2.5 km grid.
 - `forecast3d.mjs` writes `data/manifest.json` after every completed hour.
-- After hour +0 and after every completed forecast hour, the 3-D workflow saves the site to the `gh-pages` branch and starts the `pages` workflow, which deploys it with GitHub Actions.
+- After hour +0 and after every completed forecast hour, the 3-D workflow deploys the site itself with GitHub Actions. No `gh-pages` branch is used.
 - An already-open map checks for a newer manifest every 60 seconds and advances automatically while it is in follow mode.
 - The legacy 2-D workflow is manual and artifact-only so it cannot overwrite the hourly 3-D site.
 
@@ -17,13 +17,11 @@ In the repository on GitHub:
 1. Open **Settings → Pages**.
 2. Under **Build and deployment**, set **Source** to **GitHub Actions**.
 
-The `gh-pages` branch only holds the latest snapshot between the two workflows; Pages is not served from it directly.
-
 ## Run
 
-Open **Actions → forecast3d → Run workflow**, choose the forecast length (default 24 hours), and start it.
+The workflow runs on a schedule every 3 hours (00, 03, 06 ... 21 UTC) with a 24-hour forecast. GFS itself only updates every 6 hours, so some runs reuse the previous GFS cycle. To run by hand, open **Actions → forecast3d → Run workflow** and choose the length (1 to 48 hours).
 
-The GFS fetch happens before model integration starts. Once the initial frame is prepared, a deployment is started at hour +0 and after each completed hour. The workflow also retains a downloadable artifact at the end.
+The GFS fetch happens before model integration starts. Once the initial frame is prepared, the site is deployed at hour +0 and after each completed hour. The workflow also retains a downloadable artifact at the end.
 
 ## Runtime and numerical settings
 

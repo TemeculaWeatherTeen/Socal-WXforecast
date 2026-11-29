@@ -1,17 +1,21 @@
-
+# 2.5 km 3-D forecast. Runs every 3 hours and deploys the site with GitHub Actions after every completed forecast hour.
+# The model runs in the background; each "Publish hour" step waits for its hour and deploys it.
 name: forecast3d
 
 on:
+  schedule:
+    - cron: "0 */3 * * *"   # 00, 03, 06 ... 21 UTC
   workflow_dispatch:
     inputs:
       hours:
-        description: "Forecast hours"
+        description: "Forecast hours (1-48)"
         required: true
         default: "24"
 
 permissions:
-  contents: write
-  actions: write   # lets this run start the pages deployment
+  contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: forecast3d
@@ -21,11 +25,17 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    environment:
+      name: github-pages
+    env:
+      HOURS: ${{ inputs.hours || '24' }}   # scheduled runs have no inputs
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+
+      - name: Check forecast length
+        run: |
+          [[ "$HOURS" =~ ^[0-9]+$ ]] && [ "$HOURS" -ge 1 ] && [ "$HOURS" -le 48 ] || { echo "::error::hours must be 1-48"; exit 1; }
 
       - uses: actions/setup-node@v4
         with:
@@ -41,37 +51,332 @@ jobs:
 
       - run: mkdir -p wasm && npm run build:wasm && npm run build:core3d
 
-      - name: Prepare GitHub Pages publishing worktree
-        run: |
-          git fetch origin '+refs/heads/gh-pages:refs/remotes/origin/gh-pages' || true
-          if git show-ref --verify --quiet refs/remotes/origin/gh-pages; then
-            git worktree add -B gh-pages ../gh-pages refs/remotes/origin/gh-pages
-          else
-            git worktree add -B gh-pages ../gh-pages HEAD
-          fi
-
       - name: Prepare website files
         run: |
           mkdir -p site
           cp -r index.html style.css js wasm site/
 
       - name: Fetch GFS 0.25 degree (initial state + boundary frames)
-        run: python3 scripts/gfs/fetch_gfs.py gfsdata --hours $(seq -s, 0 3 ${{ inputs.hours }})
+        run: python3 scripts/gfs/fetch_gfs.py gfsdata --hours $(seq -s, 0 3 $(( (HOURS + 2) / 3 * 3 )))
 
-      - name: Run 2.5 km 3-D core and publish every completed hour
+      - name: Start the 2.5 km 3-D core in the background
         env:
-          HOURS: ${{ inputs.hours }}
-          PUBLISH_DIR: ../gh-pages
-          PAGES_WORKFLOW: pages.yml
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/forecast3d.mjs gfsdata
+          SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
+        run: |
+          nohup bash -c 'node scripts/forecast3d.mjs gfsdata; echo $? > "$RUNNER_TEMP/forecast.exit"' > "$RUNNER_TEMP/forecast.log" 2>&1 &
 
-      - name: Deploy the final snapshot (fails the run if deployment cannot be started)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run pages.yml --ref "$GITHUB_REF_NAME"
+      - name: Publish hour +0
+        if: fromJSON(env.HOURS) >= 0
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "0" }
+
+      - name: Publish hour +1
+        if: fromJSON(env.HOURS) >= 1
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "1" }
+
+      - name: Publish hour +2
+        if: fromJSON(env.HOURS) >= 2
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "2" }
+
+      - name: Publish hour +3
+        if: fromJSON(env.HOURS) >= 3
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "3" }
+
+      - name: Publish hour +4
+        if: fromJSON(env.HOURS) >= 4
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "4" }
+
+      - name: Publish hour +5
+        if: fromJSON(env.HOURS) >= 5
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "5" }
+
+      - name: Publish hour +6
+        if: fromJSON(env.HOURS) >= 6
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "6" }
+
+      - name: Publish hour +7
+        if: fromJSON(env.HOURS) >= 7
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "7" }
+
+      - name: Publish hour +8
+        if: fromJSON(env.HOURS) >= 8
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "8" }
+
+      - name: Publish hour +9
+        if: fromJSON(env.HOURS) >= 9
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "9" }
+
+      - name: Publish hour +10
+        if: fromJSON(env.HOURS) >= 10
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "10" }
+
+      - name: Publish hour +11
+        if: fromJSON(env.HOURS) >= 11
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "11" }
+
+      - name: Publish hour +12
+        if: fromJSON(env.HOURS) >= 12
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "12" }
+
+      - name: Publish hour +13
+        if: fromJSON(env.HOURS) >= 13
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "13" }
+
+      - name: Publish hour +14
+        if: fromJSON(env.HOURS) >= 14
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "14" }
+
+      - name: Publish hour +15
+        if: fromJSON(env.HOURS) >= 15
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "15" }
+
+      - name: Publish hour +16
+        if: fromJSON(env.HOURS) >= 16
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "16" }
+
+      - name: Publish hour +17
+        if: fromJSON(env.HOURS) >= 17
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "17" }
+
+      - name: Publish hour +18
+        if: fromJSON(env.HOURS) >= 18
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "18" }
+
+      - name: Publish hour +19
+        if: fromJSON(env.HOURS) >= 19
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "19" }
+
+      - name: Publish hour +20
+        if: fromJSON(env.HOURS) >= 20
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "20" }
+
+      - name: Publish hour +21
+        if: fromJSON(env.HOURS) >= 21
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "21" }
+
+      - name: Publish hour +22
+        if: fromJSON(env.HOURS) >= 22
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "22" }
+
+      - name: Publish hour +23
+        if: fromJSON(env.HOURS) >= 23
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "23" }
+
+      - name: Publish hour +24
+        if: fromJSON(env.HOURS) >= 24
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "24" }
+
+      - name: Publish hour +25
+        if: fromJSON(env.HOURS) >= 25
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "25" }
+
+      - name: Publish hour +26
+        if: fromJSON(env.HOURS) >= 26
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "26" }
+
+      - name: Publish hour +27
+        if: fromJSON(env.HOURS) >= 27
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "27" }
+
+      - name: Publish hour +28
+        if: fromJSON(env.HOURS) >= 28
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "28" }
+
+      - name: Publish hour +29
+        if: fromJSON(env.HOURS) >= 29
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "29" }
+
+      - name: Publish hour +30
+        if: fromJSON(env.HOURS) >= 30
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "30" }
+
+      - name: Publish hour +31
+        if: fromJSON(env.HOURS) >= 31
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "31" }
+
+      - name: Publish hour +32
+        if: fromJSON(env.HOURS) >= 32
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "32" }
+
+      - name: Publish hour +33
+        if: fromJSON(env.HOURS) >= 33
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "33" }
+
+      - name: Publish hour +34
+        if: fromJSON(env.HOURS) >= 34
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "34" }
+
+      - name: Publish hour +35
+        if: fromJSON(env.HOURS) >= 35
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "35" }
+
+      - name: Publish hour +36
+        if: fromJSON(env.HOURS) >= 36
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "36" }
+
+      - name: Publish hour +37
+        if: fromJSON(env.HOURS) >= 37
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "37" }
+
+      - name: Publish hour +38
+        if: fromJSON(env.HOURS) >= 38
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "38" }
+
+      - name: Publish hour +39
+        if: fromJSON(env.HOURS) >= 39
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "39" }
+
+      - name: Publish hour +40
+        if: fromJSON(env.HOURS) >= 40
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "40" }
+
+      - name: Publish hour +41
+        if: fromJSON(env.HOURS) >= 41
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "41" }
+
+      - name: Publish hour +42
+        if: fromJSON(env.HOURS) >= 42
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "42" }
+
+      - name: Publish hour +43
+        if: fromJSON(env.HOURS) >= 43
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "43" }
+
+      - name: Publish hour +44
+        if: fromJSON(env.HOURS) >= 44
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "44" }
+
+      - name: Publish hour +45
+        if: fromJSON(env.HOURS) >= 45
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "45" }
+
+      - name: Publish hour +46
+        if: fromJSON(env.HOURS) >= 46
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "46" }
+
+      - name: Publish hour +47
+        if: fromJSON(env.HOURS) >= 47
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "47" }
+
+      - name: Publish hour +48
+        if: fromJSON(env.HOURS) >= 48
+        continue-on-error: true
+        uses: ./.github/actions/publish-hour
+        with: { hour: "48" }
+
+      - name: Check the forecast finished
+        run: |
+          while [ ! -f "$RUNNER_TEMP/forecast.exit" ]; do sleep 5; done
+          cat "$RUNNER_TEMP/forecast.log"
+          [ "$(cat "$RUNNER_TEMP/forecast.exit")" = 0 ]
 
       - uses: actions/upload-artifact@v4
         with:
           name: forecast3d-frames
           path: site/data
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          name: pages-final-${{ github.run_attempt }}
+          path: site
+          retention-days: 1
+
+      - name: Deploy the final forecast
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: pages-final-${{ github.run_attempt }}
