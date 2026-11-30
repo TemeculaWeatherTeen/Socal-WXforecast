@@ -47,7 +47,7 @@ with open(diag_path, 'w') as report:
                 f'max T2={max_value(t2c) if t2c is not None else "MISSING"} C; '
                 f'max 10m wind={wind_max if wind_max is not None else "MISSING"} m/s')
         print(line, flush=True)
-        report.write(line + '\\n')
+        report.write(line + '\n')
 
         for name in ('QRAIN', 'QSNOW', 'QGRAUP', 'QICE', 'QCLOUD'):
             a = field(d, name)
@@ -59,7 +59,7 @@ with open(diag_path, 'w') as report:
                 above = int(np.ma.sum(a > 1.0e-6))
                 text = f'  {name}: max={peak:.6g} kg/kg ({peak * 1000:.4g} g/kg), points >1e-6 kg/kg={above}/{count}'
             print(text, flush=True)
-            report.write(text + '\\n')
+            report.write(text + '\n')
 
         if t2c is not None and not np.isfinite(np.ma.filled(t2c, np.nan)).all():
             d.close()
