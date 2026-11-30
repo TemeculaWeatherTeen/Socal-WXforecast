@@ -6,6 +6,11 @@ Param| Type |Level1|Level2| Name     |  Units   | Description                   
   34 | 100  |   *  |      | VV       | m s-1   | V                                       |  0  |  2  |  3  | 100 |
   52 | 100  |   *  |      | RH       | %       | Relative Humidity                       |  0  |  1  |  1  | 100 |
    7 | 100  |   *  |      | HGT      | m       | Height                                  |  0  |  3  |  5  | 100 |
+ 153 | 100  |   *  |      | QC       | kg kg-1  | Cloud water mixing ratio                |  0  |  1  | 22  | 100 |
+ 178 | 100  |   *  |      | QI       | kg kg-1  | Ice water mixing ratio                  |  0  |  1  | 23  | 100 |
+ 170 | 100  |   *  |      | QR       | kg kg-1  | Rain mixing ratio                       |  0  |  1  | 24  | 100 |
+ 171 | 100  |   *  |      | QS       | kg kg-1  | Snow mixing ratio                       |  0  |  1  | 25  | 100 |
+ 179 | 100  |   *  |      | QG       | kg kg-1  | Graupel mixing ratio                    |  0  |  1  | 32  | 100 |
   11 | 105  |   2  |      | TT       | K        | Temperature at 2 m                      |  0  |  0  |  0  | 103 |
   51 | 105  |   2  |      | SPECHUMD | kg kg-1  | Specific Humidity at 2 m                |  0  |  1  |  0  | 103 |
   52 | 105  |   2  |      | RH       | %        | Relative Humidity at 2 m                |  0  |  1  |  1  | 103 |
