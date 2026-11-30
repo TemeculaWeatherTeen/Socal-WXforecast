@@ -93,7 +93,31 @@ $MPI ./real.exe > real.out 2>&1 || true
 grep -q "SUCCESS COMPLETE REAL_EM" rsl.error.0000 || { cat real.out; fail rsl.error.0000 real; }
 step wrf
 start=$(date +%s)
-$MPI ./wrf.exe > wrf.out 2>&1 || true
+# Run WRF in the background so the Actions log can report live model progress.
+$MPI ./wrf.exe > wrf.out 2>&1 &
+WRF_PID=$!
+
+# WRF writes timestep progress to rsl.out.0000. Report the newest timestep
+# once per minute without flooding the Actions log with every model step.
+(
+  last_progress=""
+  while kill -0 "$WRF_PID" 2>/dev/null; do
+    if [ -f rsl.out.0000 ]; then
+      progress=$(tail -n 200 rsl.out.0000 | grep -E 'Timing for main: time|SUCCESS COMPLETE WRF' | tail -n 1 || true)
+      if [ -n "$progress" ] && [ "$progress" != "$last_progress" ]; then
+        echo "[WRF progress $(date -u +%H:%M:%S)] $progress"
+        last_progress="$progress"
+      fi
+    fi
+    sleep 60
+  done
+) &
+MONITOR_PID=$!
+
+wait "$WRF_PID" || true
+kill "$MONITOR_PID" 2>/dev/null || true
+wait "$MONITOR_PID" 2>/dev/null || true
+
 grep -q "SUCCESS COMPLETE WRF" rsl.error.0000 || { cat wrf.out; fail rsl.error.0000 wrf; }
 secs=$(( $(date +%s) - start ))
 echo "WRF took $secs s for $HOURS forecast hours ($(( secs / HOURS )) s per forecast hour, including start-up)"
