@@ -39,8 +39,8 @@ first=$(find . -maxdepth 1 -type f -name 'met_em.d01.*.nc' -print | sort | head 
 # real.exe validates the NUM_METGRID_SOIL_LEVELS global attribute.
 # Do not use num_st_layers here: it is a different netCDF dimension.
 HEADER=$(ncdump -h "$first")
-NLEV=$(printf '%s\\n' "$HEADER" | sed -n 's/.*:NUM_METGRID_LEVELS = \\([0-9][0-9]*\\) ;.*/\\1/p')
-NSOIL=$(printf '%s\\n' "$HEADER" | sed -n 's/.*:NUM_METGRID_SOIL_LEVELS = \\([0-9][0-9]*\\) ;.*/\\1/p')
+NLEV=$(printf '%s\n' "$HEADER" | sed -n 's/.*:NUM_METGRID_LEVELS = \([0-9][0-9]*\) ;.*/\1/p')
+NSOIL=$(printf '%s\n' "$HEADER" | sed -n 's/.*:NUM_METGRID_SOIL_LEVELS = \([0-9][0-9]*\) ;.*/\1/p')
 
 [[ "$NLEV" =~ ^[0-9]+$ ]] || { echo "::error::Could not read NUM_METGRID_LEVELS from $first"; exit 1; }
 [[ "$NSOIL" =~ ^[0-9]+$ ]] || { echo "::error::Could not read NUM_METGRID_SOIL_LEVELS from $first"; exit 1; }
