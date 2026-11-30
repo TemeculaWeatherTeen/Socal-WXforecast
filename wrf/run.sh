@@ -33,11 +33,24 @@ step metgrid
 grep -q "Successful completion" metgrid.out || fail metgrid.out metgrid
 rm -f FILE:*
 
-first=$(ls met_em.d01.* | head -1)
-NLEV=$(ncdump -h "$first" | sed -n 's/.*num_metgrid_levels = \([0-9]*\) ;.*/\1/p')
-NSOIL=$(ncdump -h "$first" | sed -n 's/.*num_st_layers = \([0-9]*\) ;.*/\1/p')
-echo "metgrid levels=$NLEV soil levels=$NSOIL"
+first=$(find . -maxdepth 1 -type f -name 'met_em.d01.*.nc' -print | sort | head -n 1)
+[ -n "$first" ] || { echo "::error::No met_em.d01 files found"; exit 1; }
+
+# real.exe validates the NUM_METGRID_SOIL_LEVELS global attribute.
+# Do not use num_st_layers here: it is a different netCDF dimension.
+HEADER=$(ncdump -h "$first")
+NLEV=$(printf '%s\\n' "$HEADER" | sed -n 's/.*:NUM_METGRID_LEVELS = \\([0-9][0-9]*\\) ;.*/\\1/p')
+NSOIL=$(printf '%s\\n' "$HEADER" | sed -n 's/.*:NUM_METGRID_SOIL_LEVELS = \\([0-9][0-9]*\\) ;.*/\\1/p')
+
+[[ "$NLEV" =~ ^[0-9]+$ ]] || { echo "::error::Could not read NUM_METGRID_LEVELS from $first"; exit 1; }
+[[ "$NSOIL" =~ ^[0-9]+$ ]] || { echo "::error::Could not read NUM_METGRID_SOIL_LEVELS from $first"; exit 1; }
+echo "metgrid levels=$NLEV soil levels=$NSOIL (from NUM_METGRID_SOIL_LEVELS)"
+
 sed -i "s/@NLEV@/$NLEV/; s/@NSOIL@/$NSOIL/" namelist.input
+if grep -Eq '@(NLEV|NSOIL)@' namelist.input; then
+  echo "::error::Unresolved metgrid-level placeholder in namelist.input"
+  exit 1
+fi
 
 cp -rn "$DIST"/run/* .                      # -n keeps our namelist.input
 cp namelist.input "$OUT/"
