@@ -38,13 +38,29 @@ first=$(find . -maxdepth 1 -type f -name 'met_em.d01.*.nc' -print | sort | head 
 
 # real.exe validates the NUM_METGRID_SOIL_LEVELS global attribute.
 # Do not use num_st_layers here: it is a different netCDF dimension.
-HEADER=$(ncdump -h "$first")
-NLEV=$(printf '%s\n' "$HEADER" | sed -n 's/.*:NUM_METGRID_LEVELS = \([0-9][0-9]*\) ;.*/\1/p')
-NSOIL=$(printf '%s\n' "$HEADER" | sed -n 's/.*:NUM_METGRID_SOIL_LEVELS = \([0-9][0-9]*\) ;.*/\1/p')
+# Read the NetCDF global attributes directly. Parsing ncdump text is
+# brittle across netCDF versions and attribute formatting.
+mapfile -t METGRID_LEVELS < <(python3 - "$first" <<'PY'
+import sys
+from netCDF4 import Dataset
+
+path = sys.argv[1]
+with Dataset(path) as ds:
+    for name in ("NUM_METGRID_LEVELS", "NUM_METGRID_SOIL_LEVELS"):
+        if name not in ds.ncattrs():
+            raise SystemExit(f"Missing global attribute {name} in {path}")
+        value = int(ds.getncattr(name))
+        if value < 1:
+            raise SystemExit(f"Invalid {name}={value} in {path}")
+        print(value)
+PY
+)
+NLEV="${METGRID_LEVELS[0]:-}"
+NSOIL="${METGRID_LEVELS[1]:-}"
 
 [[ "$NLEV" =~ ^[0-9]+$ ]] || { echo "::error::Could not read NUM_METGRID_LEVELS from $first"; exit 1; }
 [[ "$NSOIL" =~ ^[0-9]+$ ]] || { echo "::error::Could not read NUM_METGRID_SOIL_LEVELS from $first"; exit 1; }
-echo "metgrid levels=$NLEV soil levels=$NSOIL (from NUM_METGRID_SOIL_LEVELS)"
+echo "metgrid levels=$NLEV soil levels=$NSOIL (read directly from NetCDF global attributes)"
 
 sed -i "s/@NLEV@/$NLEV/; s/@NSOIL@/$NSOIL/" namelist.input
 if grep -Eq '@(NLEV|NSOIL)@' namelist.input; then
