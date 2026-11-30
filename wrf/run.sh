@@ -46,20 +46,32 @@ from netCDF4 import Dataset
 
 path = sys.argv[1]
 with Dataset(path) as ds:
-    for name in ("NUM_METGRID_LEVELS", "NUM_METGRID_SOIL_LEVELS"):
-        if name not in ds.ncattrs():
-            raise SystemExit(f"Missing global attribute {name} in {path}")
-        value = int(ds.getncattr(name))
+    # NetCDF attribute names are case-sensitive. Normalize names so this
+    # works with WPS builds that write lowercase or uppercase variants.
+    attrs = {name.upper(): name for name in ds.ncattrs()}
+    values = []
+    for wanted in ("NUM_METGRID_LEVELS", "NUM_METGRID_SOIL_LEVELS"):
+        actual = attrs.get(wanted)
+        if actual is None:
+            print(
+                f"ERROR: {wanted} not found in {path}. "
+                f"Global attributes: {', '.join(ds.ncattrs())}",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        value = int(ds.getncattr(actual))
         if value < 1:
-            raise SystemExit(f"Invalid {name}={value} in {path}")
+            raise SystemExit(f"Invalid {actual}={value} in {path}")
+        values.append(value)
+    for value in values:
         print(value)
 PY
 )
 NLEV="${METGRID_LEVELS[0]:-}"
 NSOIL="${METGRID_LEVELS[1]:-}"
 
-[[ "$NLEV" =~ ^[0-9]+$ ]] || { echo "::error::Could not read NUM_METGRID_LEVELS from $first"; exit 1; }
-[[ "$NSOIL" =~ ^[0-9]+$ ]] || { echo "::error::Could not read NUM_METGRID_SOIL_LEVELS from $first"; exit 1; }
+[[ "$NLEV" =~ ^[0-9]+$ ]] || { echo "::error::Could not read NUM_METGRID_LEVELS from $first; see attribute diagnostic above"; exit 1; }
+[[ "$NSOIL" =~ ^[0-9]+$ ]] || { echo "::error::Could not read NUM_METGRID_SOIL_LEVELS from $first; see attribute diagnostic above"; exit 1; }
 echo "metgrid levels=$NLEV soil levels=$NSOIL (read directly from NetCDF global attributes)"
 
 sed -i "s/@NLEV@/$NLEV/; s/@NSOIL@/$NSOIL/" namelist.input
