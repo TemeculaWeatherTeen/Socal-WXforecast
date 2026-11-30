@@ -40,39 +40,43 @@ first=$(find . -maxdepth 1 -type f -name 'met_em.d01.*.nc' -print | sort | head 
 # Do not use num_st_layers here: it is a different netCDF dimension.
 # Read the NetCDF global attributes directly. Parsing ncdump text is
 # brittle across netCDF versions and attribute formatting.
-mapfile -t METGRID_LEVELS < <(python3 - "$first" <<'PY'
+METGRID_LEVELS=$(python3 - "$first" <<'PY'
 import sys
 from netCDF4 import Dataset
 
 path = sys.argv[1]
 with Dataset(path) as ds:
-    # NetCDF attribute names are case-sensitive. Normalize names so this
-    # works with WPS builds that write lowercase or uppercase variants.
-    attrs = {name.upper(): name for name in ds.ncattrs()}
-    values = []
-    for wanted in ("NUM_METGRID_LEVELS", "NUM_METGRID_SOIL_LEVELS"):
-        actual = attrs.get(wanted)
-        if actual is None:
-            print(
-                f"ERROR: {wanted} not found in {path}. "
-                f"Global attributes: {', '.join(ds.ncattrs())}",
-                file=sys.stderr,
-            )
-            raise SystemExit(2)
-        value = int(ds.getncattr(actual))
-        if value < 1:
-            raise SystemExit(f"Invalid {actual}={value} in {path}")
-        values.append(value)
-    for value in values:
-        print(value)
-PY
-)
-NLEV="${METGRID_LEVELS[0]:-}"
-NSOIL="${METGRID_LEVELS[1]:-}"
+    # WPS writes atmospheric levels as a dimension, not a global attribute.
+    dim_name = "num_metgrid_levels"
+    if dim_name not in ds.dimensions:
+        raise SystemExit(
+            f"Missing NetCDF dimension {dim_name} in {path}. "
+            f"Dimensions: {', '.join(ds.dimensions.keys())}"
+        )
+    nlev = len(ds.dimensions[dim_name])
 
-[[ "$NLEV" =~ ^[0-9]+$ ]] || { echo "::error::Could not read NUM_METGRID_LEVELS from $first; see attribute diagnostic above"; exit 1; }
-[[ "$NSOIL" =~ ^[0-9]+$ ]] || { echo "::error::Could not read NUM_METGRID_SOIL_LEVELS from $first; see attribute diagnostic above"; exit 1; }
-echo "metgrid levels=$NLEV soil levels=$NSOIL (read directly from NetCDF global attributes)"
+    # Soil levels are stored as a global attribute.
+    soil_name = "NUM_METGRID_SOIL_LEVELS"
+    attrs = {name.upper(): name for name in ds.ncattrs()}
+    actual_soil_name = attrs.get(soil_name)
+    if actual_soil_name is None:
+        raise SystemExit(
+            f"Missing global attribute {soil_name} in {path}. "
+            f"Attributes: {', '.join(ds.ncattrs())}"
+        )
+    nsoil = int(ds.getncattr(actual_soil_name))
+
+    if nlev < 1 or nsoil < 1:
+        raise SystemExit(f"Invalid metgrid counts: levels={nlev}, soil={nsoil}")
+    print(f"{nlev} {nsoil}")
+PY
+) || { echo "::error::Failed to read metgrid dimensions/attributes from $first"; exit 1; }
+read -r NLEV NSOIL <<< "$METGRID_LEVELS"
+[[ "$NLEV" =~ ^[0-9]+$ && "$NSOIL" =~ ^[0-9]+$ ]] || {
+  echo "::error::Invalid metgrid counts returned for $first: $METGRID_LEVELS"
+  exit 1
+}
+echo "metgrid levels=$NLEV soil levels=$NSOIL (atmospheric dimension + soil global attribute)"
 
 sed -i "s/@NLEV@/$NLEV/; s/@NSOIL@/$NSOIL/" namelist.input
 if grep -Eq '@(NLEV|NSOIL)@' namelist.input; then
